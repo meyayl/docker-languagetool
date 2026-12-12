@@ -218,14 +218,90 @@ func TestFileHasSHA256(t *testing.T) {
 }
 
 func TestEmbeddedChecksums(t *testing.T) {
+	cfg, err := parseConfig(downloadsConfigData)
+	if err != nil {
+		t.Fatalf("embedded downloads.yaml: %v", err)
+	}
 	for _, lang := range []string{"en", "de", "es", "fr", "nl"} {
-		m, ok := cfg.Ngrams.Languages[lang]
-		if !ok {
+		if _, ok := cfg.Ngrams.Languages[lang]; !ok {
 			t.Errorf("language %q missing in downloads.yaml", lang)
-			continue
 		}
-		if m.URL == "" || !sha256Pattern.MatchString(m.SHA256) {
-			t.Errorf("language %q: invalid url or sha256: %+v", lang, m)
-		}
+	}
+}
+
+const validOverride = `ngrams:
+  languages:
+    xx:
+      url: "https://example.invalid/ngrams-xx.zip"
+      sha256: "` + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" + `"
+`
+
+func TestLoadConfigFallsBackToEmbedded(t *testing.T) {
+	cfg, source, err := loadConfig(filepath.Join(t.TempDir(), "missing.yaml"))
+	if err != nil {
+		t.Fatalf("missing override must fall back to embedded config: %v", err)
+	}
+	if source != embeddedSource {
+		t.Errorf("source = %q, want %q", source, embeddedSource)
+	}
+	if _, ok := cfg.Ngrams.Languages["en"]; !ok {
+		t.Error("embedded config should contain \"en\"")
+	}
+}
+
+func TestLoadConfigUsesOverride(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "downloads.yaml")
+	if err := os.WriteFile(path, []byte(validOverride), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, source, err := loadConfig(path)
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if source != path {
+		t.Errorf("source = %q, want %q", source, path)
+	}
+	if _, ok := cfg.Ngrams.Languages["xx"]; !ok || len(cfg.Ngrams.Languages) != 1 {
+		t.Errorf("override must replace the embedded config, got %v", cfg.Ngrams.Languages)
+	}
+}
+
+func TestLoadConfigRejectsBrokenOverride(t *testing.T) {
+	cases := map[string]string{
+		"invalid yaml":    "ngrams: [",
+		"no languages":    "ngrams:\n  languages: {}\n",
+		"missing sha256":  "ngrams:\n  languages:\n    xx:\n      url: \"https://example.invalid/x.zip\"\n",
+		"uppercase sha":   "ngrams:\n  languages:\n    xx:\n      url: \"https://example.invalid/x.zip\"\n      sha256: \"" + strings.Repeat("A", 64) + "\"\n",
+		"missing the url": "ngrams:\n  languages:\n    xx:\n      sha256: \"" + strings.Repeat("a", 64) + "\"\n",
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "downloads.yaml")
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := loadConfig(path); err == nil {
+				t.Error("expected an error; a broken override must not fall back silently")
+			}
+		})
+	}
+}
+
+func TestLoadConfigUnreadableOverrideIsError(t *testing.T) {
+	// A directory at the config path exists but can not be read as a file.
+	if _, _, err := loadConfig(t.TempDir()); err == nil {
+		t.Error("expected an error when the override path is not a readable file")
+	}
+}
+
+func TestHandleNgramLanguageModelsRejectsUnknownLanguage(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "downloads.yaml")
+	if err := os.WriteFile(cfgPath, []byte(validOverride), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// "en" exists in the embedded config but not in the override that replaces it.
+	err := handleNgramLanguageModels(cfgPath, t.TempDir(), "en")
+	if err == nil || !strings.Contains(err.Error(), "unknown ngrams language") {
+		t.Errorf("expected unknown language error, got %v", err)
 	}
 }

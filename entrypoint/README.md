@@ -19,7 +19,7 @@ On every container start the binary runs the following sequence:
 4. **Downloads** (ngram models only) – re-invokes itself via `--_internal-run` with `SysProcAttr.Credential` set to the effective UID/GID so downloaded files are owned by the target user from the start.
    - Ngram language models (ZIP archives fetched over HTTPS, verified against the SHA-256 checksum in `downloads.yaml`, then extracted in-place). A download with a wrong checksum is deleted and the container fails to start; an existing leftover archive with a wrong checksum is downloaded again.
    - The fasttext language identification model is shipped with the image at `/opt/fasttext/lid.176.bin` and is never downloaded.
-   - Download URLs and checksums are read from the embedded `downloads.yaml`; when changing a URL, update its `sha256` as well.
+   - Download URLs and checksums come from `/etc/languagetool/downloads.yaml` if that file exists, otherwise from the `downloads.yaml` embedded in the binary. The path is fixed in the code: there is no command line argument or environment variable to change it. The file replaces the embedded configuration completely (no merging) and must be readable by the effective UID. Each language needs a `url` and a lowercase hex `sha256`. If the file exists but cannot be read or is invalid, the container fails to start instead of silently using the embedded defaults.
 
 5. **LanguageTool configuration** – collects all environment variables whose names start with `langtool_`, strips the prefix, and writes them as `KEY=VALUE` pairs to `/tmp/config.properties`.
 
@@ -64,7 +64,7 @@ cmd/entrypoint/main.go   – startup orchestration, privilege drop, Java exec
 internal/caps/           – read Linux capabilities from /proc/self/status
 internal/config/         – write /tmp/config.properties from langtool_* env vars
 internal/download/       – HTTPS download, zip extraction, ngram model handling
-  downloads.yaml         – embedded URL/filename config (edit to update without recompile)
+  downloads.yaml         – embedded default URL/checksum config (overridable at runtime via /etc/languagetool/downloads.yaml)
 internal/log/            – coloured INFO/WARN/ERROR helpers
 internal/logback/        – patch logback.xml log level via beevik/etree
 internal/mount/          – detect read-only root filesystem via syscall.Statfs

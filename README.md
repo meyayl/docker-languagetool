@@ -212,7 +212,17 @@ LanguageTool can use [n-gram data](https://dev.languagetool.org/finding-errors-u
 - `download_ngrams_for_langs` (default `none`): comma-separated list of languages (`en`, `de`, `es`, `fr`, `nl`) the container should auto-download ngram models for on startup, if they don't already exist under `/ngrams`.
 - `langtool_languageModel` (default `/ngrams`): the base directory LanguageTool is told to load ngram models from, passed through to its `config.properties` as the `languageModel` key.
 
-Each download is verified against a SHA-256 checksum; a mismatch deletes the file and the container fails to start. The download URLs and checksums are built into the image.
+Each download is verified against a SHA-256 checksum; a mismatch deletes the file and the container fails to start. The download URLs and checksums are built into the image. To use different ones (for example a local mirror), mount your own file at `/etc/languagetool/downloads.yaml`, readable by the user the container runs as:
+
+```yaml
+ngrams:
+  languages:
+    en:
+      url: "https://mirror.example.com/ngrams-en.zip"
+      sha256: "<64 lowercase hex characters>"
+```
+
+The file replaces the built-in list completely, so include every language you want to download. If the file does not exist, the built-in list is used. If it exists but is invalid, the container fails to start. The path cannot be changed with an argument or an environment variable.
 
 The entrypoint only writes the `languageModel` key into `config.properties` when `langtool_languageModel`'s directory actually contains data (i.e. is not empty and not missing). If the directory is empty or doesn't exist, the key is omitted entirely, rather than being written pointing at nothing.
 

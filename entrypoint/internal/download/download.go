@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -42,7 +44,12 @@ type ngramModel struct {
 
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-var cfg = mustParseConfig()
+// configPath is where an optional override of the embedded download
+// configuration is read from. It is deliberately a constant: neither a command
+// line argument nor an environment variable can change it.
+const configPath = "/etc/languagetool/downloads.yaml"
+
+const embeddedSource = "embedded defaults"
 
 // httpClient has connection and header timeouts but no overall timeout, because
 // ngram archives are large and a total deadline would abort slow but healthy
@@ -57,23 +64,55 @@ var httpClient = &http.Client{
 	},
 }
 
-func mustParseConfig() downloadsConfig {
+// parseConfig parses and validates a downloads configuration. Every language
+// needs a URL and a lowercase hex SHA-256, so a bad edit can not silently turn
+// checksum verification off.
+func parseConfig(data []byte) (downloadsConfig, error) {
 	var c downloadsConfig
-	if err := yaml.Unmarshal(downloadsConfigData, &c); err != nil {
-		panic(fmt.Sprintf("parse downloads.yaml: %v", err))
+	if err := yaml.Unmarshal(data, &c); err != nil {
+		return downloadsConfig{}, fmt.Errorf("parse: %w", err)
+	}
+	if len(c.Ngrams.Languages) == 0 {
+		return downloadsConfig{}, errors.New("no ngram languages defined")
 	}
 	for lang, m := range c.Ngrams.Languages {
 		if m.URL == "" || !sha256Pattern.MatchString(m.SHA256) {
-			panic(fmt.Sprintf("downloads.yaml: ngram language %q needs a url and a lowercase hex sha256", lang))
+			return downloadsConfig{}, fmt.Errorf("ngram language %q needs a url and a lowercase hex sha256", lang)
 		}
 	}
-	return c
+	return c, nil
+}
+
+// loadConfig returns the configuration from path if that file exists, and the
+// embedded configuration otherwise. A file that exists but can not be read or
+// is invalid is an error; it never falls back silently, so a broken override is
+// noticed. The second result names the source for logging.
+func loadConfig(path string) (downloadsConfig, string, error) {
+	data, source := downloadsConfigData, embeddedSource
+
+	override, err := os.ReadFile(path) //nolint:gosec // path is the package constant, or a test file
+	switch {
+	case err == nil:
+		data, source = override, path
+	case !errors.Is(err, fs.ErrNotExist):
+		return downloadsConfig{}, path, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	c, err := parseConfig(data)
+	if err != nil {
+		return downloadsConfig{}, source, fmt.Errorf("%s: %w", source, err)
+	}
+	return c, source, nil
 }
 
 // HandleNgramLanguageModels handles downloading and extracting ngram models.
 // It should be called with the process running as the intended owner of
 // languageModelDir (via SysProcAttr.Credential when root).
 func HandleNgramLanguageModels(languageModelDir, downloadLangs string) error {
+	return handleNgramLanguageModels(configPath, languageModelDir, downloadLangs)
+}
+
+func handleNgramLanguageModels(configFile, languageModelDir, downloadLangs string) error {
 	if downloadLangs == "" || downloadLangs == "none" {
 		ilog.Warn("\"download_ngrams_for_langs\" not provided, no ngrams will be downloaded.")
 		return nil
@@ -94,23 +133,40 @@ func HandleNgramLanguageModels(languageModelDir, downloadLangs string) error {
 		}
 	}
 
+	cfg, source, err := loadConfig(configFile)
+	if err != nil {
+		ilog.Error("Download configuration: %v", err)
+		return err
+	}
+	ilog.Info("Using download configuration from %s.", source)
+
 	for _, lang := range strings.Split(downloadLangs, ",") {
 		lang = strings.TrimSpace(lang)
 		if lang == "none" {
 			continue
 		}
-		if _, ok := cfg.Ngrams.Languages[lang]; !ok {
-			ilog.Error("Unknown ngrams language. Supported languages are \"en\", \"de\", \"es\", \"fr\" and \"nl\".")
+		model, ok := cfg.Ngrams.Languages[lang]
+		if !ok {
+			ilog.Error("Unknown ngrams language. Supported languages are %s.", strings.Join(sortedKeys(cfg.Ngrams.Languages), ", "))
 			return fmt.Errorf("unknown ngrams language: %q", lang)
 		}
-		if err := downloadAndExtractNgramModel(languageModelDir, lang); err != nil {
+		if err := downloadAndExtractNgramModel(languageModelDir, lang, model); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func downloadAndExtractNgramModel(modelDir, lang string) error {
+func sortedKeys(m map[string]ngramModel) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func downloadAndExtractNgramModel(modelDir, lang string, model ngramModel) error {
 	langDir := filepath.Join(modelDir, lang)
 	if _, err := os.Stat(langDir); err == nil {
 		ilog.Info("Skipping download of ngram model for language %s: already exists.", lang)
@@ -118,7 +174,6 @@ func downloadAndExtractNgramModel(modelDir, lang string) error {
 	}
 
 	zipPath := filepath.Join(modelDir, "ngrams-"+lang+".zip")
-	model := cfg.Ngrams.Languages[lang]
 	if _, err := os.Stat(zipPath); err != nil || !isValidZip(zipPath) || !fileHasSHA256(zipPath, model.SHA256) {
 		ilog.Info("Downloading %q ngrams.", lang)
 		if err := downloadFile(model.URL, zipPath, model.SHA256); err != nil {
