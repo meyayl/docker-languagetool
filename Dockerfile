@@ -198,6 +198,19 @@ COPY entrypoint/internal/ internal/
 RUN go mod tidy && \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -ldflags="-s -w" -o /entrypoint ./cmd/entrypoint
 
+FROM java_base AS fasttext_model
+
+# The fasttext language identification model is shipped with the image (CC BY-SA 3.0, Facebook AI Research).
+# Pinned by checksum; to update, change both the URL and the checksum.
+ARG FASTTEXT_MODEL_URL="https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.bin"
+ARG FASTTEXT_MODEL_SHA256="7e69ec5451bc261cc7844e49e4792a85d7f09c06789ec800fc4a44aec362764e"
+
+RUN set -eux; \
+    mkdir -p /opt/fasttext; \
+    wget -q -O /opt/fasttext/lid.176.bin "${FASTTEXT_MODEL_URL}"; \
+    echo "${FASTTEXT_MODEL_SHA256}  /opt/fasttext/lid.176.bin" | sha256sum -c -; \
+    chmod 0444 /opt/fasttext/lid.176.bin
+
 FROM java_base
 
 # renovate: datasource=repology depName=alpine_3_25/libstdc++ versioning=loose
@@ -232,11 +245,12 @@ RUN set -eux; \
 COPY --from=prepare /languagetool/ /languagetool
 COPY --from=prepare /opt/java/customjre/ /opt/java/customjre
 COPY --from=go_build /entrypoint /entrypoint
+COPY --from=fasttext_model /opt/fasttext/ /opt/fasttext/
 
 ENV JAVA_HOME=/opt/java/customjre \
     langtool_languageModel=/ngrams \
     langtool_fasttextBinary=/usr/bin/fasttext \
-    langtool_fasttextModel=/fasttext/lid.176.bin \
+    langtool_fasttextModel=/opt/fasttext/lid.176.bin \
     download_ngrams_for_langs=none \
     MAP_UID=783 \
     MAP_GID=783 \

@@ -208,7 +208,7 @@ jobs:
           export COMPOSE_FILE=".github/tests/${{ matrix.compose-file }}"
           COMPOSE_PROJECT_NAME="${{ matrix.compose-file }}"
           export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME%.yml}"
-          mkdir .github/tests/ngrams .github/tests/fasttext
+          mkdir .github/tests/ngrams
           echo "🚀 Starting LanguageTool container with ${{ matrix.compose-file }}..."
           docker compose up -d
           echo "📦 Listing Deployed Compose Projects"

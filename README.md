@@ -12,15 +12,14 @@ The Docker Hub repository can be found on [Docker Hub](https://hub.docker.com/r/
 - Multi-arch: supports `linux/amd64` and `linux/arm64`
 - Custom Eclipse Temurin 21 JRE (optimized with required modules only)
 - Uses `tini` to handle container signals properly
-- includes `fasttext`
+- includes `fasttext` and the fasttext language identification model (`lid.176.bin`, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), Facebook AI Research), so no download is needed at startup
 - container starts as privileged user (=root) and executes LanguageTool as unprivileged user (default)
-  - optional: container fixes folder ownership for ngrams and fasttext folders (default)
+  - optional: container fixes folder ownership for the ngrams folder (default)
   - optional: support user mapping (make sure to check MAP_UID and MAP_GID below)
   - optional: works with read-only filesystem (uses nss_wrapper for user mapping)
 - container can be started as unprivileged user instead of root user
   - optional: works with read-only filesystem
 - optional: downloads ngram language modules if configured (if they don't already exist)
-- optional: downloads fasttext module (if it doesn't already exist)
 - optional: allows to set log level
 
 ## Setup
@@ -51,7 +50,6 @@ docker run -d \
   --read-only \
   --tmpfs /tmp:exec \
   --volume $PWD/ngrams:/ngrams \
-  --volume $PWD/fasttext:/fasttext \
   meyay/languagetool:latest
 ```
 
@@ -84,7 +82,6 @@ services:
       MAP_GID: 783
     volumes:
       - ./ngrams:/ngrams
-      - ./fasttext:/fasttext
 ```
 
 ### Start container as unprivileged user with read-only filesystem
@@ -110,7 +107,6 @@ docker run -d \
   --read-only \
   --tmpfs /tmp:exec \
   --volume $PWD/ngrams:/ngrams \
-  --volume $PWD/fasttext:/fasttext \
   meyay/languagetool:latest
 ```
 
@@ -137,7 +133,6 @@ services:
       download_ngrams_for_langs: en
     volumes:
       - ./ngrams:/ngrams
-      - ./fasttext:/fasttext
 ```
 
 ## Usage
@@ -162,38 +157,37 @@ It can be changed using the environment variable `LISTEN_PORT`.
 | Required | Container Path | DESCRIPTION                                                                                                                                                                     |
 | -------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | no       | /ngrams        | Location to store the ngram language models. If container is started as unprivileged user, make sure the host path is owned by the user and/or group that starts the container. |
-| no       | /fasttext      | Location to store the fasttext model. If container is started as unprivileged user, make sure the host path is owned by the user and/or group that starts the container.        |
 | yes      | /tmp           | Location to store the created logback.xml and config.property. Preferably a tmpfs mount with exec permissions.                                                                  |
 
 Restrictions if only required volumes are used:
 
-- privileged container: ngram language models and fasttext model will be written into the container filesystem.
-- read-only filesystem: neither ngram language models, nor fasttext model can be used.
-- unprivileged container: neither ngram language models, nor fasttext model can be used.
+- privileged container: ngram language models will be written into the container filesystem.
+- read-only filesystem: ngram language models can not be used. Fasttext works, because its model is part of the image.
+- unprivileged container: ngram language models can not be used. Fasttext works, because its model is part of the image.
 
 ## Parameters
 
 The environment parameters are split into two halves, separated by an equal or colon, the left-hand side represents the variable name (use it as is), the right-hand side the value (change if necessary).
 
-| ENV                       | DEFAULT                 | DESCRIPTION                                                                                                                                                                                                                                            |
-| ------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| download_ngrams_for_langs | none                    | Comma separated list of languages to download ngrams for. Skips download if the ngrams for that language already exist. Valid languages: `en`, `de`, `es`, `fr` and `nl`. Example value: `en,de`. See [Ngram language models](#ngram-language-models). |
-| langtool_languageModel    | /ngrams                 | The base path to the ngram models. Only written into LanguageTool's config if the directory actually contains data; omitted if it's empty or missing. See [Ngram language models](#ngram-language-models).                                             |
-| langtool_fasttextBinary   | /usr/local/bin/fasttext | Path to the fasttext binary. Change only if you want to test your own compiled binary. Don't forget to map it into the container as volume.                                                                                                            |
-| langtool_fasttextModel    | /fasttext/lid.176.bin   | The container path to the fasttext model binary. If the variable is set, the fasttext model will be downloaded if doesn't exist yet.                                                                                                                   |
-| langtool\_\*              |                         | An arbitrary LanguageTool configuration, consisting of the prefix `langtool_` and the key name as written in the config file. Execute `docker run -ti --rm meyay/languagetool help` to see the list of config options.                                 |
-| JAVA_XMS                  | 256m                    | Minimum size of the Java heap space. Valid suffixes are `m` for megabytes and `g` for gigabytes.                                                                                                                                                       |
-| JAVA_XMX                  | 1536m                   | Maximum size of the Java heap space. Valid suffixes are `m` for megabytes and `g` for gigabytes. Set a higher value if you experience OOM kills.                                                                                                       |
-| JAVA_GC                   | ShenandoahGC            | Configure the garbage collector the JVM will use. Valid options are: `SerialGC`, `ParallelGC`, `ParNewGC`, `G1GC`, `ZGC`, `ShenandoahGC`                                                                                                               |
-| JAVA_OPTS                 |                         | Set you own custom Java options for the JVM. This will render the other JAVA\_\* options useless.                                                                                                                                                      |
-| LISTEN_PORT               | 8081                    | Set listen port of the self-hosted LanguageTool server inside the container.                                                                                                                                                                           |
-| MAP_UID                   | 783                     | UID of the user inside the container that runs LanguageTool. If you encounter permission problems with your volumes, make sure to set the parameter to the UID of the host folder owner.                                                               |
-| MAP_GID                   | 783                     | GID of the user inside the container that runs LanguageTool. If you encounter permission problems with your volumes, make sure to set the parameter to the GID of the host folder owner.                                                               |
-| LOG_LEVEL                 | INFO                    | Set log level for LanguageTool. Valid options are: `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`.                                                                                                                                                          |
-| DISABLE_FILE_OWNER_FIX    | false                   | Disables file ownership fix, if set to `true`. Will be used implicitly, if the container is started with an upriviliged user. The Valid options are: `true`, anything else is treated as `false`.                                                      |
-| DISABLE_FASTTEXT          | false                   | Disables fasttext, if set to `true`, neither the model is downloaded, nor fasttext enabled in LanguageTool. The Valid options are: `true`, anything else is treated as `false`.                                                                        |
-| DEBUG_ENTRYPOINT          |                         | Enables debug logs, if set to `true`. The Valid options are: `true`, anything else is treated as `false`.                                                                                                                                              |
-| CONTAINER_MODE            | default                 | Configure the containers behavior. Docker users use `default`. Kubernetes users can use `download-only` with initContainers, and start the main container with `default`.                                                                              |
+| ENV                       | DEFAULT                   | DESCRIPTION                                                                                                                                                                                                                                            |
+| ------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| download_ngrams_for_langs | none                      | Comma separated list of languages to download ngrams for. Skips download if the ngrams for that language already exist. Valid languages: `en`, `de`, `es`, `fr` and `nl`. Example value: `en,de`. See [Ngram language models](#ngram-language-models). |
+| langtool_languageModel    | /ngrams                   | The base path to the ngram models. Only written into LanguageTool's config if the directory actually contains data; omitted if it's empty or missing. See [Ngram language models](#ngram-language-models).                                             |
+| langtool_fasttextBinary   | /usr/local/bin/fasttext   | Path to the fasttext binary. Change only if you want to test your own compiled binary. Don't forget to map it into the container as volume.                                                                                                            |
+| langtool_fasttextModel    | /opt/fasttext/lid.176.bin | The container path to the fasttext model binary. The default model is shipped with the image and is never downloaded. To use your own model, set this to its path and map it into the container as volume.                                             |
+| langtool\_\*              |                           | An arbitrary LanguageTool configuration, consisting of the prefix `langtool_` and the key name as written in the config file. Execute `docker run -ti --rm meyay/languagetool help` to see the list of config options.                                 |
+| JAVA_XMS                  | 256m                      | Minimum size of the Java heap space. Valid suffixes are `m` for megabytes and `g` for gigabytes.                                                                                                                                                       |
+| JAVA_XMX                  | 1536m                     | Maximum size of the Java heap space. Valid suffixes are `m` for megabytes and `g` for gigabytes. Set a higher value if you experience OOM kills.                                                                                                       |
+| JAVA_GC                   | ShenandoahGC              | Configure the garbage collector the JVM will use. Valid options are: `SerialGC`, `ParallelGC`, `ParNewGC`, `G1GC`, `ZGC`, `ShenandoahGC`                                                                                                               |
+| JAVA_OPTS                 |                           | Set you own custom Java options for the JVM. This will render the other JAVA\_\* options useless.                                                                                                                                                      |
+| LISTEN_PORT               | 8081                      | Set listen port of the self-hosted LanguageTool server inside the container.                                                                                                                                                                           |
+| MAP_UID                   | 783                       | UID of the user inside the container that runs LanguageTool. If you encounter permission problems with your volumes, make sure to set the parameter to the UID of the host folder owner.                                                               |
+| MAP_GID                   | 783                       | GID of the user inside the container that runs LanguageTool. If you encounter permission problems with your volumes, make sure to set the parameter to the GID of the host folder owner.                                                               |
+| LOG_LEVEL                 | INFO                      | Set log level for LanguageTool. Valid options are: `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`.                                                                                                                                                          |
+| DISABLE_FILE_OWNER_FIX    | false                     | Disables file ownership fix, if set to `true`. Will be used implicitly, if the container is started with an upriviliged user. The Valid options are: `true`, anything else is treated as `false`.                                                      |
+| DISABLE_FASTTEXT          | false                     | Disables fasttext, if set to `true`, neither the model is downloaded, nor fasttext enabled in LanguageTool. The Valid options are: `true`, anything else is treated as `false`.                                                                        |
+| DEBUG_ENTRYPOINT          |                           | Enables debug logs, if set to `true`. The Valid options are: `true`, anything else is treated as `false`.                                                                                                                                              |
+| CONTAINER_MODE            | default                   | Configure the containers behavior. Docker users use `default`. Kubernetes users can use `download-only` with initContainers, and start the main container with `default`.                                                                              |
 
 ## Fasttext support
 

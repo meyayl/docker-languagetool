@@ -68,11 +68,6 @@ func main() {
 				ilog.Error("%v", err)
 				os.Exit(1)
 			}
-		case "download-fasttext":
-			if err := download.DownloadFasttextModel(cfg.LangtoolFasttextModel, cfg.DisableFasttext); err != nil {
-				ilog.Error("%v", err)
-				os.Exit(1)
-			}
 		default:
 			ilog.Error("unknown internal sub-command: %q", os.Args[2])
 			os.Exit(1)
@@ -161,8 +156,7 @@ func run() error { //nolint:gocyclo
 		}
 
 		if ownerFix && capChown && capDAC {
-			if err := ownership.FixOwnership(cfg.LangtoolLanguageModel, cfg.LangtoolFasttextModel,
-				effectiveUID, effectiveGID); err != nil {
+			if err := ownership.FixOwnership(cfg.LangtoolLanguageModel, effectiveUID, effectiveGID); err != nil {
 				ilog.Warn("ownership fix error: %v", err)
 			}
 		} else {
@@ -179,15 +173,9 @@ func run() error { //nolint:gocyclo
 		if err := runDownloadsAsUser(effectiveUID, effectiveGID, "download-ngrams"); err != nil {
 			return fmt.Errorf("download ngrams: %w", err)
 		}
-		if err := runDownloadsAsUser(effectiveUID, effectiveGID, "download-fasttext"); err != nil {
-			return fmt.Errorf("download fasttext: %w", err)
-		}
 	} else {
 		if err := download.HandleNgramLanguageModels(cfg.LangtoolLanguageModel, cfg.DownloadNgramsForLangs); err != nil {
 			return fmt.Errorf("download ngrams: %w", err)
-		}
-		if err := download.DownloadFasttextModel(cfg.LangtoolFasttextModel, cfg.DisableFasttext); err != nil {
-			return fmt.Errorf("download fasttext: %w", err)
 		}
 	}
 
