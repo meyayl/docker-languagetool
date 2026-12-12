@@ -4,15 +4,18 @@ package download
 
 import (
 	"archive/zip"
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -29,6 +32,19 @@ type downloadsConfig struct {
 }
 
 var cfg = mustParseConfig()
+
+// httpClient has connection and header timeouts but no overall timeout, because
+// ngram archives are large and a total deadline would abort slow but healthy
+// downloads.
+var httpClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   30 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+	},
+}
 
 func mustParseConfig() downloadsConfig {
 	var c downloadsConfig
@@ -154,7 +170,11 @@ func isValidZip(path string) bool {
 }
 
 func downloadFile(url, destPath string) (err error) {
-	resp, err := http.Get(url) //nolint:gosec // URL is controlled internally
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	if err != nil {
+		return fmt.Errorf("build request for %s: %w", url, err)
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		_ = os.Remove(destPath) // best-effort cleanup of a partial file
 		return fmt.Errorf("GET %s: %w", url, err)
@@ -166,7 +186,7 @@ func downloadFile(url, destPath string) (err error) {
 		return fmt.Errorf("GET %s: status %s", url, resp.Status)
 	}
 
-	f, err := os.Create(destPath)
+	f, err := os.Create(destPath) //nolint:gosec // destination is built from fixed names inside the configured directory
 	if err != nil {
 		return fmt.Errorf("create %s: %w", destPath, err)
 	}
@@ -238,7 +258,7 @@ func extractZip(zipPath, destDir string) error {
 			continue
 		}
 
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil { //nolint:gosec // extracted model directories must be traversable; the zip-slip check above guards the path
 			return err
 		}
 
@@ -256,7 +276,7 @@ func extractZipFile(f *zip.File, target string) (err error) {
 	}
 	defer rc.Close()
 
-	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode()) //nolint:gosec // target was validated against zip-slip by the caller
 	if err != nil {
 		return fmt.Errorf("create %s: %w", target, err)
 	}

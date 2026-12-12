@@ -1,6 +1,14 @@
 version: "2"
 
 linters:
+  # Added on top of the v2 defaults (errcheck, govet, ineffassign, staticcheck, unused).
+  enable:
+    - gosec
+    - noctx
+    - revive
+    - nolintlint
+    - perfsprint
+    - unparam
   settings:
     errcheck:
       exclude-functions:
@@ -11,3 +19,11 @@ linters:
         - (*archive/zip.ReadCloser).Close
         # Only fails for an invalid name; all callers pass constant or os.Environ() keys.
         - os.Unsetenv
+
+  exclusions:
+    rules:
+      # Test code writes fixtures to temp dirs, so file-permission and path
+      # findings are noise there.
+      - path: _test\.go
+        linters:
+          - gosec

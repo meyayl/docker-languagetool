@@ -3,6 +3,7 @@ package caps
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 )
 
+// Linux capability bit numbers used by the entrypoint.
 const (
 	CapChown       = 0
 	CapDACOverride = 1
@@ -46,7 +48,7 @@ func readPermittedFrom(r io.Reader) (uint64, error) {
 			return val, nil
 		}
 	}
-	return 0, fmt.Errorf("CapPrm not found in /proc/self/status")
+	return 0, errors.New("CapPrm not found in /proc/self/status")
 }
 
 // IsEnabled reports whether the capability at the given bit position is set.
@@ -55,7 +57,7 @@ func IsEnabled(bit int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return caps&(1<<uint(bit)) != 0, nil //nolint:gosec
+	return caps&(1<<uint(bit)) != 0, nil
 }
 
 // PrintCapabilities writes a 4-line capability status table to w matching

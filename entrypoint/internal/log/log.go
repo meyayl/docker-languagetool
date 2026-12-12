@@ -11,14 +11,17 @@ const (
 	reset  = "\033[0m"
 )
 
+// Info prints an INFO-prefixed message.
 func Info(format string, args ...any) {
 	fmt.Printf(green+"INFO"+reset+": "+format+"\n", args...)
 }
 
+// Warn prints a WARN-prefixed message.
 func Warn(format string, args ...any) {
 	fmt.Printf(orange+"WARN"+reset+": "+format+"\n", args...)
 }
 
+// Error prints an ERROR-prefixed message.
 func Error(format string, args ...any) {
 	fmt.Printf(red+"ERROR"+reset+": "+format+"\n", args...)
 }

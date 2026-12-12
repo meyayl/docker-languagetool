@@ -24,7 +24,7 @@ import (
 func WriteConfigProperties(path string) (written bool, err error) {
 	ilog.Info("Creating new LanguageTool config file.")
 
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644) //nolint:gosec // must be readable by the unprivileged user LanguageTool runs as
 	if err != nil {
 		return false, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -72,7 +72,7 @@ func isEmptyDir(dir string) bool {
 
 // PrintConfig prints the contents of path to stdout, each line indented by 2 spaces.
 func PrintConfig(path string) error {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // path is chosen by the caller, not user input
 	if err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
