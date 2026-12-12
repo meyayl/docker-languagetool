@@ -1,7 +1,17 @@
 ngrams:
   languages:
-    en: "https://languagetool.org/download/ngram-data/ngrams-en-20150817.zip"
-    de: "https://languagetool.org/download/ngram-data/ngrams-de-20150819.zip"
-    es: "https://languagetool.org/download/ngram-data/ngrams-es-20150915.zip"
-    fr: "https://languagetool.org/download/ngram-data/ngrams-fr-20150913.zip"
-    nl: "https://languagetool.org/download/ngram-data/ngrams-nl-20181229.zip"
+    en:
+      url: "https://languagetool.org/download/ngram-data/ngrams-en-20150817.zip"
+      sha256: "10e548731d9f58189fc36a553f7f685703be30da0d9bb42d1f7b5bf5f8bb232c"
+    de:
+      url: "https://languagetool.org/download/ngram-data/ngrams-de-20150819.zip"
+      sha256: "b338ded55f16a00a36cdf41db9234b03000fb750517e5380cfd4d10cb14f72b0"
+    es:
+      url: "https://languagetool.org/download/ngram-data/ngrams-es-20150915.zip"
+      sha256: "f4010e0d92a1c49e87f9265f85be9b1d419f6e99eea603358e7917ba65b74cce"
+    fr:
+      url: "https://languagetool.org/download/ngram-data/ngrams-fr-20150913.zip"
+      sha256: "6e591d5b301b76d595342217bddda6804e515307ef28019d7256efadbd5880cd"
+    nl:
+      url: "https://languagetool.org/download/ngram-data/ngrams-nl-20181229.zip"
+      sha256: "e32afafa2a6a456d9e3fdb28bdbcaa1f783ccad1b21dbdb8f8ba90656366b8bb"

@@ -17,9 +17,9 @@ On every container start the binary runs the following sequence:
 3. **Ownership fix** (root + `CAP_CHOWN` + `CAP_DAC_OVERRIDE` only) – walks the ngrams directory with `filepath.WalkDir` and `os.Lchown` to ensure volumes are owned by the effective UID/GID before the privilege drop.
 
 4. **Downloads** (ngram models only) – re-invokes itself via `--_internal-run` with `SysProcAttr.Credential` set to the effective UID/GID so downloaded files are owned by the target user from the start.
-   - Ngram language models (ZIP archives fetched over HTTPS, extracted in-place).
+   - Ngram language models (ZIP archives fetched over HTTPS, verified against the SHA-256 checksum in `downloads.yaml`, then extracted in-place). A download with a wrong checksum is deleted and the container fails to start; an existing leftover archive with a wrong checksum is downloaded again.
    - The fasttext language identification model is shipped with the image at `/opt/fasttext/lid.176.bin` and is never downloaded.
-   - Download URLs and filenames are read from the embedded `downloads.yaml`; no recompile is needed to update them.
+   - Download URLs and checksums are read from the embedded `downloads.yaml`; when changing a URL, update its `sha256` as well.
 
 5. **LanguageTool configuration** – collects all environment variables whose names start with `langtool_`, strips the prefix, and writes them as `KEY=VALUE` pairs to `/tmp/config.properties`.
 
