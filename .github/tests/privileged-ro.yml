@@ -22,4 +22,3 @@ services:
       MAP_GID: 1001
     volumes:
       - ./ngrams:/ngrams
-      - ./fasttext:/fasttext

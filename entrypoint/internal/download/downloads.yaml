@@ -5,5 +5,3 @@ ngrams:
     es: "https://languagetool.org/download/ngram-data/ngrams-es-20150915.zip"
     fr: "https://languagetool.org/download/ngram-data/ngrams-fr-20150913.zip"
     nl: "https://languagetool.org/download/ngram-data/ngrams-nl-20181229.zip"
-fasttext:
-  model_url: "https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.bin"

@@ -14,11 +14,11 @@ On every container start the binary runs the following sequence:
      - **Read-write filesystem**: rewrites `/etc/passwd` and `/etc/group` atomically to remap the `languagetool` user/group to the configured `MAP_UID`/`MAP_GID`.
      - **Read-only filesystem**: writes temporary `nss_wrapper` passwd/group files and sets `LD_PRELOAD`, `NSS_WRAPPER_PASSWD`, `NSS_WRAPPER_GROUP` instead.
 
-3. **Ownership fix** (root + `CAP_CHOWN` + `CAP_DAC_OVERRIDE` only) – walks the ngrams directory and the fasttext model directory with `filepath.WalkDir` and `os.Lchown` to ensure volumes are owned by the effective UID/GID before the privilege drop.
+3. **Ownership fix** (root + `CAP_CHOWN` + `CAP_DAC_OVERRIDE` only) – walks the ngrams directory with `filepath.WalkDir` and `os.Lchown` to ensure volumes are owned by the effective UID/GID before the privilege drop.
 
-4. **Downloads** – re-invokes itself via `--_internal-run` with `SysProcAttr.Credential` set to the effective UID/GID so downloaded files are owned by the target user from the start.
+4. **Downloads** (ngram models only) – re-invokes itself via `--_internal-run` with `SysProcAttr.Credential` set to the effective UID/GID so downloaded files are owned by the target user from the start.
    - Ngram language models (ZIP archives fetched over HTTPS, extracted in-place).
-   - fasttext language identification model (single binary file).
+   - The fasttext language identification model is shipped with the image at `/opt/fasttext/lid.176.bin` and is never downloaded.
    - Download URLs and filenames are read from the embedded `downloads.yaml`; no recompile is needed to update them.
 
 5. **LanguageTool configuration** – collects all environment variables whose names start with `langtool_`, strips the prefix, and writes them as `KEY=VALUE` pairs to `/tmp/config.properties`.
@@ -29,25 +29,25 @@ On every container start the binary runs the following sequence:
 
 ## Environment variables
 
-| Variable                    | Default                 | Description                                                                                   |
-| --------------------------- | ----------------------- | --------------------------------------------------------------------------------------------- |
-| `MAP_UID`                   | `783`                   | UID to run the `languagetool` user as                                                         |
-| `MAP_GID`                   | `783`                   | GID to run the `languagetool` group as                                                        |
-| `DISABLE_FILE_OWNER_FIX`    | `false`                 | Skip the volume ownership walk                                                                |
-| `DISABLE_FASTTEXT`          | `false`                 | Skip fasttext model download and disable fasttext                                             |
-| `download_ngrams_for_langs` | `none`                  | Comma-separated list of languages to download ngram models for (`en`, `de`, `es`, `fr`, `nl`) |
-| `langtool_languageModel`    | `/ngrams`               | Path to the ngram models directory                                                            |
-| `langtool_fasttextModel`    | `/fasttext/lid.176.bin` | Path to the fasttext model file                                                               |
-| `langtool_fasttextBinary`   | `/usr/bin/fasttext`     | Path to the fasttext binary                                                                   |
-| `langtool_*`                | —                       | Any variable prefixed `langtool_` is passed to LanguageTool as a config property              |
-| `LOG_LEVEL`                 | `INFO`                  | Logback log level for `org.languagetool`                                                      |
-| `LOGBACK_CONFIG`            | `./logback.xml`         | Source logback config file                                                                    |
-| `LISTEN_PORT`               | `8081`                  | HTTP port LanguageTool listens on                                                             |
-| `CONTAINER_MODE`            | `default`               | Set to `download-only` to exit after downloads complete                                       |
-| `JAVA_OPTS`                 | —                       | Passed verbatim to `java`; overrides `JAVA_GC`/`JAVA_XMS`/`JAVA_XMX`                          |
-| `JAVA_GC`                   | `ShenandoahGC`          | GC algorithm (`ShenandoahGC`, `SerialGC`, `ParallelGC`, `ParNewGC`, `G1GC`, `ZGC`)            |
-| `JAVA_XMS`                  | `256m`                  | JVM initial heap size                                                                         |
-| `JAVA_XMX`                  | `1536m`                 | JVM maximum heap size                                                                         |
+| Variable                    | Default                     | Description                                                                                   |
+| --------------------------- | --------------------------- | --------------------------------------------------------------------------------------------- |
+| `MAP_UID`                   | `783`                       | UID to run the `languagetool` user as                                                         |
+| `MAP_GID`                   | `783`                       | GID to run the `languagetool` group as                                                        |
+| `DISABLE_FILE_OWNER_FIX`    | `false`                     | Skip the volume ownership walk                                                                |
+| `DISABLE_FASTTEXT`          | `false`                     | Disable fasttext                                                                              |
+| `download_ngrams_for_langs` | `none`                      | Comma-separated list of languages to download ngram models for (`en`, `de`, `es`, `fr`, `nl`) |
+| `langtool_languageModel`    | `/ngrams`                   | Path to the ngram models directory                                                            |
+| `langtool_fasttextModel`    | `/opt/fasttext/lid.176.bin` | Path to the fasttext model file                                                               |
+| `langtool_fasttextBinary`   | `/usr/bin/fasttext`         | Path to the fasttext binary                                                                   |
+| `langtool_*`                | —                           | Any variable prefixed `langtool_` is passed to LanguageTool as a config property              |
+| `LOG_LEVEL`                 | `INFO`                      | Logback log level for `org.languagetool`                                                      |
+| `LOGBACK_CONFIG`            | `./logback.xml`             | Source logback config file                                                                    |
+| `LISTEN_PORT`               | `8081`                      | HTTP port LanguageTool listens on                                                             |
+| `CONTAINER_MODE`            | `default`                   | Set to `download-only` to exit after downloads complete                                       |
+| `JAVA_OPTS`                 | —                           | Passed verbatim to `java`; overrides `JAVA_GC`/`JAVA_XMS`/`JAVA_XMX`                          |
+| `JAVA_GC`                   | `ShenandoahGC`              | GC algorithm (`ShenandoahGC`, `SerialGC`, `ParallelGC`, `ParNewGC`, `G1GC`, `ZGC`)            |
+| `JAVA_XMS`                  | `256m`                      | JVM initial heap size                                                                         |
+| `JAVA_XMX`                  | `1536m`                     | JVM maximum heap size                                                                         |
 
 ## Special invocation
 
@@ -63,7 +63,7 @@ Runs `java -cp .:languagetool-server.jar org.languagetool.server.HTTPServer --he
 cmd/entrypoint/main.go   – startup orchestration, privilege drop, Java exec
 internal/caps/           – read Linux capabilities from /proc/self/status
 internal/config/         – write /tmp/config.properties from langtool_* env vars
-internal/download/       – HTTPS download, zip extraction, ngram + fasttext handling
+internal/download/       – HTTPS download, zip extraction, ngram model handling
   downloads.yaml         – embedded URL/filename config (edit to update without recompile)
 internal/log/            – coloured INFO/WARN/ERROR helpers
 internal/logback/        – patch logback.xml log level via beevik/etree

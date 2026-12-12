@@ -46,21 +46,13 @@ func FixDirOwnership(path string, uid, gid uint32) error {
 	})
 }
 
-// FixOwnership calls FixDirOwnership on the ngram model directory and the
-// parent directory of the fasttext model path, when those vars are non-empty.
-func FixOwnership(languageModelDir, fasttextModelPath string, uid, gid uint32) error {
-	if languageModelDir != "" {
-		ilog.Info("Fixing ownership for ngrams base folder if necessary.")
-		if err := FixDirOwnership(languageModelDir, uid, gid); err != nil {
-			return err
-		}
+// FixOwnership calls FixDirOwnership on the ngram model directory when it is
+// non-empty. The fasttext model is shipped read-only with the image and is
+// never written at runtime, so it needs no ownership fix.
+func FixOwnership(languageModelDir string, uid, gid uint32) error {
+	if languageModelDir == "" {
+		return nil
 	}
-	if fasttextModelPath != "" {
-		ilog.Info("Fixing ownership for fasttext model file if necessary.")
-		parent := filepath.Dir(fasttextModelPath)
-		if err := FixDirOwnership(parent, uid, gid); err != nil {
-			return err
-		}
-	}
-	return nil
+	ilog.Info("Fixing ownership for ngrams base folder if necessary.")
+	return FixDirOwnership(languageModelDir, uid, gid)
 }

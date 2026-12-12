@@ -1,5 +1,5 @@
 // Package download handles HTTPS downloads and zip extraction for ngram
-// language models and the fasttext language-identification model.
+// language models. The fasttext model is shipped with the image.
 package download
 
 import (
@@ -26,9 +26,6 @@ type downloadsConfig struct {
 	Ngrams struct {
 		Languages map[string]string `yaml:"languages"`
 	} `yaml:"ngrams"`
-	Fasttext struct {
-		ModelURL string `yaml:"model_url"`
-	} `yaml:"fasttext"`
 }
 
 var cfg = mustParseConfig()
@@ -79,35 +76,6 @@ func HandleNgramLanguageModels(languageModelDir, downloadLangs string) error {
 		}
 	}
 	return nil
-}
-
-// DownloadFasttextModel downloads the fasttext model if absent.
-// It should be called with the process running as the intended owner.
-func DownloadFasttextModel(fasttextModelPath string, disableFasttext bool) error { //nolint:revive
-	if fasttextModelPath == "" || disableFasttext {
-		ilog.Info("\"langtool_fasttextModel\" not specified or \"DISABLE_FASTTEXT\" is set to \"true\". Skipping download of fasttext model.")
-		return nil
-	}
-
-	parentDir := filepath.Dir(fasttextModelPath)
-	if err := validateDir(parentDir); err != nil {
-		ilog.Error("%v", err)
-		return err
-	}
-
-	if st, err := os.Stat(parentDir); err == nil {
-		if stat, ok := st.Sys().(*syscall.Stat_t); ok {
-			ilog.Info("Directory %s is owned by %d:%d.", parentDir, stat.Uid, stat.Gid)
-		}
-	}
-
-	if _, err := os.Stat(fasttextModelPath); err == nil {
-		ilog.Info("Skipping download of fasttext model: already exists.")
-		return nil
-	}
-
-	ilog.Info("Downloading fasttext model.")
-	return downloadFile(cfg.Fasttext.ModelURL, fasttextModelPath)
 }
 
 func downloadAndExtractNgramModel(modelDir, lang string) error {
