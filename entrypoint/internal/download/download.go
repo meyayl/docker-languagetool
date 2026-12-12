@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -51,9 +52,15 @@ const configPath = "/etc/languagetool/downloads.yaml"
 
 const embeddedSource = "embedded defaults"
 
+// stallTimeout is how long a download may receive no data at all before it is
+// aborted. It limits stalls, not the total duration: a slow but steady download
+// of a multi-GB archive is never cancelled. It is a variable so tests can
+// shorten it.
+var stallTimeout = 2 * time.Minute
+
 // httpClient has connection and header timeouts but no overall timeout, because
 // ngram archives are large and a total deadline would abort slow but healthy
-// downloads.
+// downloads. Stalls during the body transfer are caught by stallTimeout.
 var httpClient = &http.Client{
 	Transport: &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
@@ -267,23 +274,83 @@ func isValidZip(path string) bool {
 	return true
 }
 
-// downloadFile downloads url to destPath. If wantSHA256 is not empty, the
-// download fails and the file is removed unless its SHA-256 matches.
-func downloadFile(url, destPath, wantSHA256 string) (err error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+// maxDownloadAttempts is the number of times a download is tried before giving
+// up. A failed attempt starts over from the beginning; downloads are not resumed.
+const maxDownloadAttempts = 5
+
+// retryBaseDelay is the wait after the first failed attempt; it triples with
+// every further attempt (5s, 15s, 45s, 135s). It is a variable so tests can
+// shorten it.
+var retryBaseDelay = 5 * time.Second
+
+// retryableError marks failures that are worth another attempt: network
+// errors, stalls, and server-side (5xx, 408, 429) responses. Everything else,
+// such as a 404, a checksum mismatch or a local disk error, fails immediately.
+type retryableError struct{ err error }
+
+func (e *retryableError) Error() string { return e.err.Error() }
+func (e *retryableError) Unwrap() error { return e.err }
+
+// trackingWriter remembers the first error of the wrapped writer, so a local
+// write failure (for example a full disk) can be told apart from a network
+// read failure.
+type trackingWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (t *trackingWriter) Write(p []byte) (int, error) {
+	n, err := t.w.Write(p)
+	if err != nil && t.err == nil {
+		t.err = err
+	}
+	return n, err
+}
+
+// downloadFile downloads url to destPath, trying up to maxDownloadAttempts
+// times with a growing wait in between when the failure is retryable. If
+// wantSHA256 is not empty, an attempt fails and the file is removed unless its
+// SHA-256 matches. Every attempt starts from scratch.
+func downloadFile(url, destPath, wantSHA256 string) error {
+	delay := retryBaseDelay
+	for attempt := 1; ; attempt++ {
+		err := downloadOnce(url, destPath, wantSHA256)
+		var retryable *retryableError
+		if err == nil || !errors.As(err, &retryable) {
+			return err
+		}
+		if attempt == maxDownloadAttempts {
+			return fmt.Errorf("giving up after %d attempts: %w", attempt, err)
+		}
+		ilog.Warn("Download attempt %d/%d failed: %v. Retrying in %s.", attempt, maxDownloadAttempts, err, delay)
+		time.Sleep(delay)
+		delay *= 3
+	}
+}
+
+// downloadOnce performs a single download attempt.
+func downloadOnce(url, destPath, wantSHA256 string) (err error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return fmt.Errorf("build request for %s: %w", url, err)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		_ = os.Remove(destPath) // best-effort cleanup of a partial file
-		return fmt.Errorf("GET %s: %w", url, err)
+		return &retryableError{fmt.Errorf("GET %s: %w", url, err)}
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		_ = os.Remove(destPath) // best-effort cleanup of a partial file
-		return fmt.Errorf("GET %s: status %s", url, resp.Status)
+		statusErr := fmt.Errorf("GET %s: status %s", url, resp.Status)
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout {
+			return &retryableError{statusErr}
+		}
+		return statusErr
 	}
 
 	f, err := os.Create(destPath) //nolint:gosec // destination is built from fixed names inside the configured directory
@@ -301,16 +368,50 @@ func downloadFile(url, destPath, wantSHA256 string) (err error) {
 		}
 	}()
 
+	// Cancel the request if no data arrives for stallTimeout; every received
+	// chunk restarts the timer.
+	var stalled atomic.Bool
+	timer := time.AfterFunc(stallTimeout, func() {
+		stalled.Store(true)
+		cancel()
+	})
+	defer timer.Stop()
+	body := &stallReader{r: resp.Body, timer: timer, timeout: stallTimeout}
+
 	pw := &progressWriter{total: resp.ContentLength}
 	hash := sha256.New()
-	w := io.MultiWriter(f, pw, hash)
-	if _, err := io.Copy(w, resp.Body); err != nil {
-		return fmt.Errorf("download %s: %w", url, err)
+	file := &trackingWriter{w: f}
+	w := io.MultiWriter(file, pw, hash)
+	if _, err := io.Copy(w, body); err != nil {
+		switch {
+		case file.err != nil:
+			return fmt.Errorf("write %s: %w", destPath, file.err) // local problem, retrying will not help
+		case stalled.Load():
+			return &retryableError{fmt.Errorf("download %s: stalled, no data received for %s", url, stallTimeout)}
+		default:
+			return &retryableError{fmt.Errorf("download %s: %w", url, err)}
+		}
 	}
 	if got := hex.EncodeToString(hash.Sum(nil)); wantSHA256 != "" && got != wantSHA256 {
 		return fmt.Errorf("checksum mismatch for %s: got sha256 %s, want %s", url, got, wantSHA256)
 	}
 	return nil
+}
+
+// stallReader restarts timer whenever data is read, so the timer only fires
+// when the source stops delivering.
+type stallReader struct {
+	r       io.Reader
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func (s *stallReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if n > 0 {
+		s.timer.Reset(s.timeout)
+	}
+	return n, err
 }
 
 type progressWriter struct {

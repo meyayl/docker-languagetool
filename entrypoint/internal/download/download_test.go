@@ -9,8 +9,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
+
+func init() {
+	// Keep retry waits negligible in tests.
+	retryBaseDelay = time.Millisecond
+}
 
 func TestIsValidZip(t *testing.T) {
 	dir := t.TempDir()
@@ -326,5 +333,153 @@ func TestDefaultConfigYAMLIsValidTemplate(t *testing.T) {
 	}
 	if !strings.Contains(string(out), configPath) {
 		t.Errorf("header should mention %s", configPath)
+	}
+}
+
+func TestDownloadFileAbortsWhenStalled(t *testing.T) {
+	old := stallTimeout
+	stallTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { stallTimeout = old })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done() // send nothing more until the client gives up
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "stalled.bin")
+	start := time.Now()
+	err := downloadFile(srv.URL, dest, "")
+	if err == nil || !strings.Contains(err.Error(), "stalled") {
+		t.Fatalf("expected a stall error, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("stall was detected after %s, want about %s", elapsed, stallTimeout)
+	}
+	if _, statErr := os.Stat(dest); !os.IsNotExist(statErr) {
+		t.Errorf("partial file must be removed, stat error: %v", statErr)
+	}
+}
+
+func TestDownloadFileSlowButSteadyIsNotAborted(t *testing.T) {
+	old := stallTimeout
+	stallTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { stallTimeout = old })
+
+	// Total duration (about 1s) is far above stallTimeout, but data keeps arriving.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for i := 0; i < 10; i++ {
+			_, _ = w.Write([]byte("0123456789"))
+			w.(http.Flusher).Flush()
+			time.Sleep(100 * time.Millisecond)
+		}
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "slow.bin")
+	if err := downloadFile(srv.URL, dest, ""); err != nil {
+		t.Fatalf("slow but steady download must succeed: %v", err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || len(got) != 100 {
+		t.Errorf("got %d bytes, err %v; want 100 bytes", len(got), err)
+	}
+}
+
+func TestDownloadFileRetriesServerErrors(t *testing.T) {
+	body := []byte("finally")
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) <= 2 {
+			http.Error(w, "try later", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "retry.bin")
+	if err := downloadFile(srv.URL, dest, sumHex(body)); err != nil {
+		t.Fatalf("download should succeed on the third attempt: %v", err)
+	}
+	if got := requests.Load(); got != 3 {
+		t.Errorf("requests = %d, want 3", got)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || string(got) != string(body) {
+		t.Errorf("got %q, err %v; want %q", got, err, body)
+	}
+}
+
+func TestDownloadFileRetriesDroppedConnection(t *testing.T) {
+	body := []byte("0123456789")
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write(body)
+			panic(http.ErrAbortHandler) // cut the connection mid-body
+		}
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "drop.bin")
+	if err := downloadFile(srv.URL, dest, sumHex(body)); err != nil {
+		t.Fatalf("download should recover from a dropped connection: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Errorf("requests = %d, want 2", got)
+	}
+}
+
+func TestDownloadFileGivesUpAfterMaxAttempts(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "never.bin")
+	err := downloadFile(srv.URL, dest, "")
+	if err == nil || !strings.Contains(err.Error(), "giving up after 5 attempts") {
+		t.Fatalf("expected a giving-up error, got %v", err)
+	}
+	if got := requests.Load(); got != maxDownloadAttempts {
+		t.Errorf("requests = %d, want %d", got, maxDownloadAttempts)
+	}
+	if _, statErr := os.Stat(dest); !os.IsNotExist(statErr) {
+		t.Errorf("no file may be left behind, stat error: %v", statErr)
+	}
+}
+
+func TestDownloadFileDoesNotRetryPermanentFailures(t *testing.T) {
+	cases := map[string]http.HandlerFunc{
+		"404 not found": func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "missing", http.StatusNotFound)
+		},
+		"checksum mismatch": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("tampered"))
+		},
+	}
+	for name, handler := range cases {
+		t.Run(name, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				handler(w, r)
+			}))
+			defer srv.Close()
+
+			err := downloadFile(srv.URL, filepath.Join(t.TempDir(), "x.bin"), sumHex([]byte("expected")))
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if got := requests.Load(); got != 1 {
+				t.Errorf("requests = %d, want 1 (permanent failures must not be retried)", got)
+			}
+		})
 	}
 }
