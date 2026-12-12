@@ -16,7 +16,8 @@ Image tags follow the pattern `{LanguageTool_version}-{sequential_number}` (e.g.
 
 - The ngram download configuration is read from `/etc/languagetool/downloads.yaml` when that file exists (mount your own), otherwise the embedded `downloads.yaml` is used; the path is fixed and not configurable via arguments or environment variables
 - Ngram downloads are verified against a SHA-256 checksum per language (`downloads.yaml` now holds `url` and `sha256`); a mismatch deletes the file and aborts the start
-- Ngram downloads use an HTTP client with connect, TLS and response-header timeouts, and the health check has a 5 second timeout
+- Failed ngram downloads are retried up to 5 times with growing waits (5 s, 15 s, 45 s, 135 s) for network errors, stalls and 5xx, 408 and 429 responses; each attempt starts from scratch (no resume), and permanent failures such as 404 or a checksum mismatch are not retried
+- Ngram downloads use an HTTP client with connect, TLS and response-header timeouts and abort when no data arrives for 2 minutes (there is no limit on the total duration, so slow connections are fine), and the health check has a 5 second timeout
 - The entrypoint no longer downloads the fasttext model, no longer fixes ownership of the fasttext directory, and `langtool_fasttextModel` now defaults to `/opt/fasttext/lid.176.bin`; the `/fasttext` volume is only needed for a custom model
 - Upgrade Alpine base image to 3.25.0 (and the Go build stage to `golang:1.27.5-alpine3.25`)
 - Bump openssl to 3.5.10-r0
