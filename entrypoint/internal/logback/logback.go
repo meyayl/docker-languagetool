@@ -47,13 +47,13 @@ func PatchLogLevel(src, dst, level string) error {
 }
 
 func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) //nolint:gosec // path comes from the LOGBACK_CONFIG setting, not user input
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }() // read-only file: a close error is irrelevant
 
-	out, err := os.Create(dst)
+	out, err := os.Create(dst) //nolint:gosec // path is a fixed location under /tmp
 	if err != nil {
 		return err
 	}

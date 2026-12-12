@@ -13,6 +13,7 @@ import (
 	ilog "github.com/meyayl/docker-languagetool/internal/log"
 )
 
+// ErrNotFound is returned when a user or group is not present in the account database.
 var ErrNotFound = errors.New("not found")
 
 // UserInfo holds parsed /etc/passwd fields for a single user.
@@ -40,7 +41,7 @@ func LookupUser(name string) (UserInfo, error) {
 }
 
 func lookupUserIn(path, name string) (UserInfo, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // path is a fixed system file chosen by the caller
 	if err != nil {
 		return UserInfo{}, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -52,8 +53,8 @@ func lookupUserIn(path, name string) (UserInfo, error) {
 		if len(fields) < 7 || fields[0] != name {
 			continue
 		}
-		uid, _ := strconv.ParseUint(fields[2], 10, 32) //nolint:errcheck
-		gid, _ := strconv.ParseUint(fields[3], 10, 32) //nolint:errcheck
+		uid, _ := strconv.ParseUint(fields[2], 10, 32)
+		gid, _ := strconv.ParseUint(fields[3], 10, 32)
 		return UserInfo{
 			Name:     fields[0],
 			Password: fields[1],
@@ -73,7 +74,7 @@ func LookupGroupByGID(gid uint32) (GroupInfo, error) {
 }
 
 func lookupGroupByGIDIn(path string, gid uint32) (GroupInfo, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // path is a fixed system file chosen by the caller
 	if err != nil {
 		return GroupInfo{}, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -85,7 +86,7 @@ func lookupGroupByGIDIn(path string, gid uint32) (GroupInfo, error) {
 		if len(fields) < 4 {
 			continue
 		}
-		g, _ := strconv.ParseUint(fields[2], 10, 32) //nolint:errcheck
+		g, _ := strconv.ParseUint(fields[2], 10, 32)
 		if uint32(g) == gid {
 			return GroupInfo{
 				Name:     fields[0],
@@ -198,7 +199,7 @@ func modifyPasswdField(lines []string, username string, fieldIdx int, value stri
 }
 
 func modifyFile(path string, modify func([]string) ([]string, error)) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // path is a fixed system file chosen by the caller
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}

@@ -46,10 +46,10 @@ func SetupNSSWrapper(uid, gid uint32) error {
 		return fmt.Errorf("close nss group: %w", err)
 	}
 
-	if err := os.Chmod(passwdPath, 0444); err != nil {
+	if err := os.Chmod(passwdPath, 0444); err != nil { //nolint:gosec // nss_wrapper files must be world-readable
 		return fmt.Errorf("chmod nss passwd: %w", err)
 	}
-	if err := os.Chmod(groupPath, 0444); err != nil {
+	if err := os.Chmod(groupPath, 0444); err != nil { //nolint:gosec // nss_wrapper files must be world-readable
 		return fmt.Errorf("chmod nss group: %w", err)
 	}
 

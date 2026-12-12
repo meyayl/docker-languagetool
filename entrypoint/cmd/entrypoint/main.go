@@ -1,7 +1,10 @@
+// Command entrypoint is the container entry point for the LanguageTool image:
+// it prepares the runtime environment, drops privileges and starts the server.
 package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -10,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/meyayl/docker-languagetool/internal/caps"
 	"github.com/meyayl/docker-languagetool/internal/config"
@@ -238,10 +242,7 @@ func run() error { //nolint:gocyclo
 		}
 	}
 
-	javaOpts, err := buildJavaOpts(cfg)
-	if err != nil {
-		return err
-	}
+	javaOpts := buildJavaOpts(cfg)
 
 	const logbackDst = "/tmp/logback.xml"
 	if err := logback.PatchLogLevel(cfg.LogbackConfig, logbackDst, cfg.LogLevel); err != nil {
@@ -251,7 +252,7 @@ func run() error { //nolint:gocyclo
 	// Handle custom command (any args other than "help")
 	if len(os.Args) > 1 {
 		customArgs := os.Args[1:]
-		customPath, err := exec.LookPath(customArgs[0]) //nolint:gosec
+		customPath, err := exec.LookPath(customArgs[0])
 		if err != nil {
 			return fmt.Errorf("look up %q: %w", customArgs[0], err)
 		}
@@ -291,15 +292,15 @@ func run() error { //nolint:gocyclo
 	if isRoot {
 		return execWithPrivilegeDrop(effectiveUID, effectiveGID, javaPath, javaArgs, os.Environ())
 	}
-	return syscall.Exec(javaPath, javaArgs, os.Environ())
+	return syscall.Exec(javaPath, javaArgs, os.Environ()) //nolint:gosec // java is resolved via LookPath, arguments are fixed
 }
 
 // runHelp runs java --help and prints the relevant section (from --config FILE
 // up to but not including --port), matching the shell script filter.
 func runHelp() error {
-	cmd := exec.Command("java", "-cp", ".:languagetool-server.jar",
+	cmd := exec.CommandContext(context.Background(), "java", "-cp", ".:languagetool-server.jar",
 		"org.languagetool.server.HTTPServer", "--help")
-	out, _ := cmd.CombinedOutput() //nolint:errcheck // java --help exits non-zero; that's expected
+	out, _ := cmd.CombinedOutput() // java --help exits non-zero; that's expected
 
 	printing := false
 	scanner := bufio.NewScanner(strings.NewReader(string(out)))
@@ -325,15 +326,32 @@ func runHealthcheck() {
 	if port == "" {
 		port = "8081"
 	}
-	resp, err := http.Get("http://localhost:" + port + "/v2/healthcheck") //nolint:noctx,gosec
-	if err != nil {
+	if !healthy(port) {
 		os.Exit(1)
 	}
-	resp.Body.Close()
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		os.Exit(0)
+}
+
+// healthy reports whether the LanguageTool health endpoint answers with a 2xx
+// status within a few seconds.
+func healthy(port string) bool {
+	portNum, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		return false
 	}
-	os.Exit(1)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	url := "http://localhost:" + strconv.FormatUint(portNum, 10) + "/v2/healthcheck"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil) //nolint:gosec // fixed localhost URL; the port is validated as a number above
+	if err != nil {
+		return false
+	}
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // fixed localhost URL; the port is validated as a number above
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode >= 200 && resp.StatusCode < 300
 }
 
 // runDownloadsAsUser re-invokes the binary as a subprocess with the given
@@ -343,7 +361,7 @@ func runDownloadsAsUser(uid, gid uint32, subCmd string) error {
 	if err != nil {
 		return fmt.Errorf("resolve self: %w", err)
 	}
-	cmd := exec.Command(self, "--_internal-run", subCmd) //nolint:gosec
+	cmd := exec.CommandContext(context.Background(), self, "--_internal-run", subCmd) //nolint:gosec // self is our own executable; subCmd is a fixed internal name
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Env = os.Environ()
@@ -368,11 +386,11 @@ func execWithPrivilegeDrop(uid, gid uint32, path string, args []string, env []st
 }
 
 // buildJavaOpts constructs the JAVA_OPTS string from config.
-func buildJavaOpts(cfg Config) (string, error) {
+func buildJavaOpts(cfg Config) string {
 	if cfg.JavaOpts != "" {
 		ilog.Line("JAVA_OPTS environment variables detected.")
 		ilog.Info("Using JAVA_OPTS=%s", cfg.JavaOpts)
-		return cfg.JavaOpts, nil
+		return cfg.JavaOpts
 	}
 
 	gc := cfg.JavaGC
@@ -404,7 +422,7 @@ func buildJavaOpts(cfg Config) (string, error) {
 	opts := fmt.Sprintf("-Xms%s -Xmx%s %s", xms, xmx, gcOpt)
 	opts = strings.TrimSpace(opts)
 	ilog.Info("Using JAVA_OPTS=%s", opts)
-	return opts, nil
+	return opts
 }
 
 // printVersionInfo prints Alpine and Java version information.
@@ -424,8 +442,8 @@ func printVersionInfo() error {
 	}
 	fmt.Printf("  Alpine Linux v%s\n", alpineVersion)
 
-	javaCmd := exec.Command("java", "--version")
-	javaOut, _ := javaCmd.CombinedOutput() //nolint:errcheck
+	javaCmd := exec.CommandContext(context.Background(), "java", "--version")
+	javaOut, _ := javaCmd.CombinedOutput()
 	for _, line := range strings.Split(strings.TrimRight(string(javaOut), "\n"), "\n") {
 		fmt.Printf("  %s\n", line)
 	}
