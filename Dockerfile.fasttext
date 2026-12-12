@@ -222,6 +222,8 @@ RUN go mod tidy && \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -ldflags="-s -w" -o /entrypoint ./cmd/entrypoint
 
 FROM java_base AS fasttext_model
+# busybox ash supports pipefail; hadolint (DL4006) only accepts it when named explicitly
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 # The fasttext language identification model is shipped with the image (CC BY-SA 3.0, Facebook AI Research).
 # Pinned by checksum; to update, change both the URL and the checksum.

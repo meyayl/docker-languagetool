@@ -20,7 +20,7 @@ services:
       # Using default port from the image
       - 8081:8081
     environment:
-      # OVERRIDE: comma seperated list of ngram language models to download (if not existing)
+      # OVERRIDE: comma separated list of ngram language models to download (if not existing)
       #           Valid languages are "en", "de", "es", "fr" and "nl". Image default: none
       #           example: download_ngrams_for_langs: en,de,es
       download_ngrams_for_langs: en
