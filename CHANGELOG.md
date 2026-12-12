@@ -20,7 +20,7 @@ Image tags follow the pattern `{LanguageTool_version}-{sequential_number}` (e.g.
 - Ngram downloads use an HTTP client with connect, TLS and response-header timeouts and abort when no data arrives for 2 minutes (there is no limit on the total duration, so slow connections are fine), and the health check has a 5 second timeout
 - The entrypoint no longer downloads the fasttext model, no longer fixes ownership of the fasttext directory, and `langtool_fasttextModel` now defaults to `/opt/fasttext/lid.176.bin`; the `/fasttext` volume is only needed for a custom model
 - Upgrade Alpine base image to 3.25.0 (and the Go build stage to `golang:1.27.5-alpine3.25`)
-- Bump openssl to 3.5.10-r0
+- Bump OpenSSL to 3.5.10-r0
 - Bump 7zip to 26.06-r0, libstdc++ to 15.2.0-r9 and gcompat to 1.1.0-r5
 - Bump Apache Maven to 3.10.3
 - Bump Go to 1.27.5
@@ -30,7 +30,7 @@ Image tags follow the pattern `{LanguageTool_version}-{sequential_number}` (e.g.
 
 ### Security
 
-- Alpine 3.25.0 / openssl 3.5.10-r0, fixing 14 OpenSSL CVEs in `libcrypto3` and `libssl3`: CVE-2026-84786, CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107493, CVE-2026-107494, CVE-2026-107496, CVE-2026-121482 and CVE-2026-124709 (High), CVE-2026-35190, CVE-2026-84785, CVE-2026-88822, CVE-2026-95690 and CVE-2026-120666 (Medium)
+- Alpine 3.25.0 / OpenSSL 3.5.10-r0, fixing 14 OpenSSL CVEs in `libcrypto3` and `libssl3`: CVE-2026-84786, CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107493, CVE-2026-107494, CVE-2026-107496, CVE-2026-121482 and CVE-2026-124709 (High), CVE-2026-35190, CVE-2026-84785, CVE-2026-88822, CVE-2026-95690 and CVE-2026-120666 (Medium)
 - Alpine 3.25.0 BusyBox, fixing CVE-2026-140044 (High) and CVE-2025-60876 (Medium) in `busybox`, `busybox-binsh` and `ssl_client`
 - Go 1.27.5 in the entrypoint binary, fixing the standard library advisories GO-2026-6859, GO-2026-7049, GO-2026-7051 and GO-2026-7052
 - Patch org.json (`json`) to 20260814, fixing GHSA-ghc9-756g-vrcv (unbounded numeric string in `JSONTokener` causes resource-exhaustion DoS)
