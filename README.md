@@ -212,6 +212,8 @@ LanguageTool can use [n-gram data](https://dev.languagetool.org/finding-errors-u
 - `download_ngrams_for_langs` (default `none`): comma-separated list of languages (`en`, `de`, `es`, `fr`, `nl`) the container should auto-download ngram models for on startup, if they don't already exist under `/ngrams`.
 - `langtool_languageModel` (default `/ngrams`): the base directory LanguageTool is told to load ngram models from, passed through to its `config.properties` as the `languageModel` key.
 
+Each download is verified against a SHA-256 checksum; a mismatch deletes the file and the container fails to start. The download URLs and checksums are built into the image.
+
 The entrypoint only writes the `languageModel` key into `config.properties` when `langtool_languageModel`'s directory actually contains data (i.e. is not empty and not missing). If the directory is empty or doesn't exist, the key is omitted entirely, rather than being written pointing at nothing.
 
 This matters because LanguageTool's HTTP server silently disables spelling-mistake matches (`MORFOLOGIK_RULE_*`, `GERMAN_SPELLER_RULE`, etc.) for a language whenever `languageModel` is configured but resolves to a directory without usable ngram data for it — it returns `"matches": []` with a `200 OK`, no error or warning ([#179](https://github.com/meyayl/docker-languagetool/issues/179)).

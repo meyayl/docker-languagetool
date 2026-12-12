@@ -2,10 +2,13 @@ package download
 
 import (
 	"archive/zip"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -146,7 +149,7 @@ func TestDownloadFile(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "downloaded.bin")
 
-	if err := downloadFile(srv.URL+"/test", dest); err != nil {
+	if err := downloadFile(srv.URL+"/test", dest, sumHex(body)); err != nil {
 		t.Fatalf("downloadFile: %v", err)
 	}
 
@@ -168,8 +171,61 @@ func TestDownloadFileHTTPError(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "fail.bin")
 
-	err := downloadFile(srv.URL+"/missing", dest)
+	err := downloadFile(srv.URL+"/missing", dest, "")
 	if err == nil {
 		t.Fatal("expected error for 404")
+	}
+}
+
+func sumHex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestDownloadFileChecksumMismatch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := w.Write([]byte("tampered content")); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "bad.bin")
+
+	err := downloadFile(srv.URL+"/test", dest, sumHex([]byte("test content")))
+	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+		t.Fatalf("expected checksum mismatch error, got %v", err)
+	}
+	if _, statErr := os.Stat(dest); !os.IsNotExist(statErr) {
+		t.Errorf("file with wrong checksum must be removed, stat error: %v", statErr)
+	}
+}
+
+func TestFileHasSHA256(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.bin")
+	if err := os.WriteFile(path, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !fileHasSHA256(path, sumHex([]byte("abc"))) {
+		t.Error("matching checksum not recognised")
+	}
+	if fileHasSHA256(path, sumHex([]byte("other"))) {
+		t.Error("non-matching checksum accepted")
+	}
+	if fileHasSHA256(path+".missing", sumHex([]byte("abc"))) {
+		t.Error("missing file must not match")
+	}
+}
+
+func TestEmbeddedChecksums(t *testing.T) {
+	for _, lang := range []string{"en", "de", "es", "fr", "nl"} {
+		m, ok := cfg.Ngrams.Languages[lang]
+		if !ok {
+			t.Errorf("language %q missing in downloads.yaml", lang)
+			continue
+		}
+		if m.URL == "" || !sha256Pattern.MatchString(m.SHA256) {
+			t.Errorf("language %q: invalid url or sha256: %+v", lang, m)
+		}
 	}
 }

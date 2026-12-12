@@ -5,7 +5,9 @@ package download
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -27,9 +30,17 @@ var downloadsConfigData []byte
 
 type downloadsConfig struct {
 	Ngrams struct {
-		Languages map[string]string `yaml:"languages"`
+		Languages map[string]ngramModel `yaml:"languages"`
 	} `yaml:"ngrams"`
 }
+
+// ngramModel describes one downloadable ngram archive.
+type ngramModel struct {
+	URL    string `yaml:"url"`
+	SHA256 string `yaml:"sha256"`
+}
+
+var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 var cfg = mustParseConfig()
 
@@ -50,6 +61,11 @@ func mustParseConfig() downloadsConfig {
 	var c downloadsConfig
 	if err := yaml.Unmarshal(downloadsConfigData, &c); err != nil {
 		panic(fmt.Sprintf("parse downloads.yaml: %v", err))
+	}
+	for lang, m := range c.Ngrams.Languages {
+		if m.URL == "" || !sha256Pattern.MatchString(m.SHA256) {
+			panic(fmt.Sprintf("downloads.yaml: ngram language %q needs a url and a lowercase hex sha256", lang))
+		}
 	}
 	return c
 }
@@ -102,9 +118,10 @@ func downloadAndExtractNgramModel(modelDir, lang string) error {
 	}
 
 	zipPath := filepath.Join(modelDir, "ngrams-"+lang+".zip")
-	if _, err := os.Stat(zipPath); err != nil || !isValidZip(zipPath) {
+	model := cfg.Ngrams.Languages[lang]
+	if _, err := os.Stat(zipPath); err != nil || !isValidZip(zipPath) || !fileHasSHA256(zipPath, model.SHA256) {
 		ilog.Info("Downloading %q ngrams.", lang)
-		if err := downloadFile(cfg.Ngrams.Languages[lang], zipPath); err != nil {
+		if err := downloadFile(model.URL, zipPath, model.SHA256); err != nil {
 			return fmt.Errorf("download ngrams %s: %w", lang, err)
 		}
 	}
@@ -160,6 +177,21 @@ func validateDir(dir string) error {
 	return errors.Join(errs...)
 }
 
+// fileHasSHA256 reports whether the file at path has the given SHA-256.
+func fileHasSHA256(path, want string) bool {
+	f, err := os.Open(path) //nolint:gosec // path is built from the configured model directory
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }() // read-only file: a close error is irrelevant
+
+	hash := sha256.New()
+	if _, err := io.Copy(hash, f); err != nil {
+		return false
+	}
+	return hex.EncodeToString(hash.Sum(nil)) == want
+}
+
 func isValidZip(path string) bool {
 	r, err := zip.OpenReader(path)
 	if err != nil {
@@ -169,7 +201,9 @@ func isValidZip(path string) bool {
 	return true
 }
 
-func downloadFile(url, destPath string) (err error) {
+// downloadFile downloads url to destPath. If wantSHA256 is not empty, the
+// download fails and the file is removed unless its SHA-256 matches.
+func downloadFile(url, destPath, wantSHA256 string) (err error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if err != nil {
 		return fmt.Errorf("build request for %s: %w", url, err)
@@ -202,9 +236,13 @@ func downloadFile(url, destPath string) (err error) {
 	}()
 
 	pw := &progressWriter{total: resp.ContentLength}
-	w := io.MultiWriter(f, pw)
+	hash := sha256.New()
+	w := io.MultiWriter(f, pw, hash)
 	if _, err := io.Copy(w, resp.Body); err != nil {
 		return fmt.Errorf("download %s: %w", url, err)
+	}
+	if got := hex.EncodeToString(hash.Sum(nil)); wantSHA256 != "" && got != wantSHA256 {
+		return fmt.Errorf("checksum mismatch for %s: got sha256 %s, want %s", url, got, wantSHA256)
 	}
 	return nil
 }
