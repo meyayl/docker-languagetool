@@ -62,6 +62,17 @@ func main() {
 		return
 	}
 
+	// gen-downloads prints the built-in download configuration to stdout so users
+	// can derive a custom /etc/languagetool/downloads.yaml. It must not log
+	// anything, because stdout is meant to be redirected into a file.
+	if len(os.Args) >= 2 && os.Args[1] == "gen-downloads" {
+		if _, err := os.Stdout.Write(download.DefaultConfigYAML()); err != nil {
+			fmt.Fprintf(os.Stderr, "gen-downloads: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// Internal sub-command: re-invoked as a subprocess with a different uid/gid
 	// to run downloads as the mapped user.
 	if len(os.Args) >= 3 && os.Args[1] == "--_internal-run" {
