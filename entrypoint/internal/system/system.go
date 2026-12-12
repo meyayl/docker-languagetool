@@ -228,14 +228,14 @@ func modifyFile(path string, modify func([]string) ([]string, error)) error {
 		return fmt.Errorf("create temp file: %w", err)
 	}
 	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
+	defer func() { _ = os.Remove(tmpName) }() // gone after a successful rename; best-effort otherwise
 
 	if err := tmp.Chmod(info.Mode()); err != nil {
-		tmp.Close()
+		_ = tmp.Close() // best-effort: the chmod error is returned
 		return fmt.Errorf("chmod temp file: %w", err)
 	}
 	if _, err := fmt.Fprint(tmp, result); err != nil {
-		tmp.Close()
+		_ = tmp.Close() // best-effort: the write error is returned
 		return fmt.Errorf("write temp file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {

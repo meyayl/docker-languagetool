@@ -29,7 +29,7 @@ func ReadPermitted() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read-only file: a close error is irrelevant
 	return readPermittedFrom(f)
 }
 
@@ -83,7 +83,9 @@ func PrintCapabilities(w io.Writer) error {
 		if !enabled {
 			status = colorRed + "no" + colorReset
 		}
-		fmt.Fprintf(w, "  %-18s%s: %s\n", e.name, e.desc, status)
+		if _, err := fmt.Fprintf(w, "  %-18s%s: %s\n", e.name, e.desc, status); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -21,18 +21,22 @@ import (
 // contains data (e.g. pre-downloaded ngram models mounted by the user).
 //
 // Returns true if at least one entry was written.
-func WriteConfigProperties(path string) (bool, error) {
+func WriteConfigProperties(path string) (written bool, err error) {
 	ilog.Info("Creating new LanguageTool config file.")
 
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 	if err != nil {
 		return false, fmt.Errorf("open %s: %w", path, err)
 	}
-	defer f.Close()
+	defer func() {
+		// A failed close of a written file can mean lost data, so report it.
+		if cerr := f.Close(); cerr != nil && err == nil {
+			err = fmt.Errorf("close %s: %w", path, cerr)
+		}
+	}()
 
 	skipLanguageModel := isEmptyDir(os.Getenv("langtool_languageModel"))
 
-	written := false
 	for _, env := range os.Environ() {
 		idx := strings.IndexByte(env, '=')
 		if idx < 0 {
@@ -72,7 +76,7 @@ func PrintConfig(path string) error {
 	if err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read-only file: a close error is irrelevant
 
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {

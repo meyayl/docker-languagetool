@@ -1,0 +1,13 @@
+version: "2"
+
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        # Closing a reader (HTTP response body, zip entry/archive) cannot lose data.
+        # Writers (*os.File opened for writing) are deliberately NOT excluded: their
+        # Close error must be checked.
+        - (io.ReadCloser).Close
+        - (*archive/zip.ReadCloser).Close
+        # Only fails for an invalid name; all callers pass constant or os.Environ() keys.
+        - os.Unsetenv

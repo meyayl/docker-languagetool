@@ -20,8 +20,8 @@ func SetupNSSWrapper(uid, gid uint32) error {
 
 	groupFile, err := os.CreateTemp("", "nss_wrapper_group_*")
 	if err != nil {
-		passwdFile.Close()
-		os.Remove(passwdPath)
+		_ = passwdFile.Close()
+		_ = os.Remove(passwdPath)
 		return fmt.Errorf("create nss group temp: %w", err)
 	}
 	groupPath := groupFile.Name()
@@ -30,22 +30,21 @@ func SetupNSSWrapper(uid, gid uint32) error {
 	groupLine := fmt.Sprintf("languagetool:x:%d:\n", gid)
 
 	if _, err := fmt.Fprint(passwdFile, passwdLine); err != nil {
-		passwdFile.Close()
-		groupFile.Close()
-		os.Remove(passwdPath)
-		os.Remove(groupPath)
+		cleanup(passwdFile, groupFile)
 		return fmt.Errorf("write nss passwd: %w", err)
 	}
 	if _, err := fmt.Fprint(groupFile, groupLine); err != nil {
-		passwdFile.Close()
-		groupFile.Close()
-		os.Remove(passwdPath)
-		os.Remove(groupPath)
+		cleanup(passwdFile, groupFile)
 		return fmt.Errorf("write nss group: %w", err)
 	}
 
-	passwdFile.Close()
-	groupFile.Close()
+	if err := passwdFile.Close(); err != nil {
+		cleanup(groupFile)
+		return fmt.Errorf("close nss passwd: %w", err)
+	}
+	if err := groupFile.Close(); err != nil {
+		return fmt.Errorf("close nss group: %w", err)
+	}
 
 	if err := os.Chmod(passwdPath, 0444); err != nil {
 		return fmt.Errorf("chmod nss passwd: %w", err)
@@ -64,4 +63,13 @@ func SetupNSSWrapper(uid, gid uint32) error {
 		}
 	}
 	return nil
+}
+
+// cleanup closes and removes the given temp files. It is best-effort and only
+// used on error paths where the original error is the one worth returning.
+func cleanup(files ...*os.File) {
+	for _, f := range files {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+	}
 }

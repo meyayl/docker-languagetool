@@ -95,10 +95,10 @@ func downloadAndExtractNgramModel(modelDir, lang string) error {
 
 	ilog.Info("Extracting %q ngram language model.", lang)
 	if err := extractZip(zipPath, modelDir); err != nil {
-		os.Remove(zipPath)
+		_ = os.Remove(zipPath) // best-effort cleanup of a bad archive
 		return fmt.Errorf("extract ngrams %s: %w", lang, err)
 	}
-	os.Remove(zipPath)
+	_ = os.Remove(zipPath) // best-effort cleanup of the extracted archive
 	return nil
 }
 
@@ -149,20 +149,20 @@ func isValidZip(path string) bool {
 	if err != nil {
 		return false
 	}
-	r.Close()
+	_ = r.Close() // read-only archive: a close error is irrelevant
 	return true
 }
 
-func downloadFile(url, destPath string) error {
+func downloadFile(url, destPath string) (err error) {
 	resp, err := http.Get(url) //nolint:gosec // URL is controlled internally
 	if err != nil {
-		os.Remove(destPath)
+		_ = os.Remove(destPath) // best-effort cleanup of a partial file
 		return fmt.Errorf("GET %s: %w", url, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		os.Remove(destPath)
+		_ = os.Remove(destPath) // best-effort cleanup of a partial file
 		return fmt.Errorf("GET %s: status %s", url, resp.Status)
 	}
 
@@ -170,13 +170,20 @@ func downloadFile(url, destPath string) error {
 	if err != nil {
 		return fmt.Errorf("create %s: %w", destPath, err)
 	}
-	defer f.Close()
+	defer func() {
+		// A failed close of a written file can mean lost data, so report it
+		// and do not leave a possibly truncated file behind.
+		if cerr := f.Close(); cerr != nil && err == nil {
+			err = fmt.Errorf("close %s: %w", destPath, cerr)
+		}
+		if err != nil {
+			_ = os.Remove(destPath) // best-effort cleanup of a partial file
+		}
+	}()
 
 	pw := &progressWriter{total: resp.ContentLength}
 	w := io.MultiWriter(f, pw)
 	if _, err := io.Copy(w, resp.Body); err != nil {
-		f.Close()
-		os.Remove(destPath)
 		return fmt.Errorf("download %s: %w", url, err)
 	}
 	return nil
@@ -209,7 +216,7 @@ func extractZip(zipPath, destDir string) error {
 	if err != nil {
 		return fmt.Errorf("open zip %s: %w", zipPath, err)
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }() // read-only archive: a close error is irrelevant
 
 	destDir = filepath.Clean(destDir)
 
@@ -242,7 +249,7 @@ func extractZip(zipPath, destDir string) error {
 	return nil
 }
 
-func extractZipFile(f *zip.File, target string) error {
+func extractZipFile(f *zip.File, target string) (err error) {
 	rc, err := f.Open()
 	if err != nil {
 		return fmt.Errorf("open zip entry %s: %w", f.Name, err)
@@ -253,7 +260,12 @@ func extractZipFile(f *zip.File, target string) error {
 	if err != nil {
 		return fmt.Errorf("create %s: %w", target, err)
 	}
-	defer out.Close()
+	defer func() {
+		// A failed close of a written file can mean lost data, so report it.
+		if cerr := out.Close(); cerr != nil && err == nil {
+			err = fmt.Errorf("close %s: %w", target, cerr)
+		}
+	}()
 
 	_, err = io.Copy(out, rc) //nolint:gosec // ngram zip files are from trusted URLs embedded in downloads.yaml
 	return err

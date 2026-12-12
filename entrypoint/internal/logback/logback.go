@@ -51,7 +51,7 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }() // read-only file: a close error is irrelevant
 
 	out, err := os.Create(dst)
 	if err != nil {
@@ -59,8 +59,9 @@ func copyFile(src, dst string) error {
 	}
 
 	if _, err = io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(dst)
+		// best-effort cleanup; the copy error is the one worth returning
+		_ = out.Close()
+		_ = os.Remove(dst)
 		return err
 	}
 	return out.Close()
