@@ -114,6 +114,8 @@ ARG MARIADB_JDBC_VERSION="3.5.11"
 ARG GUAVA_VERSION="33.8.0-jre"
 # renovate: datasource=maven depName=org.mybatis:mybatis versioning=maven
 ARG MYBATIS_VERSION="3.6.0"
+# renovate: datasource=maven depName=org.json:json versioning=maven
+ARG JSON_VERSION="20260814"
 
 # hadolint ignore=SC2086,DL3003
 RUN set -eux; \
@@ -168,6 +170,7 @@ RUN set -eux; \
     update_maven_dependency https://repo1.maven.org/maven2/io/netty/netty-resolver/${NETTY_VERSION}/netty-resolver-${NETTY_VERSION}.jar; \
     update_maven_dependency https://repo1.maven.org/maven2/io/netty/netty-transport-native-unix-common/${NETTY_VERSION}/netty-transport-native-unix-common-${NETTY_VERSION}.jar; \
     update_maven_dependency https://repo1.maven.org/maven2/io/netty/netty-transport/${NETTY_VERSION}/netty-transport-${NETTY_VERSION}.jar; \
+    update_maven_dependency https://repo1.maven.org/maven2/org/json/json/${JSON_VERSION}/json-${JSON_VERSION}.jar; \
     echo "patches applied"
 
 RUN set -eux; \
