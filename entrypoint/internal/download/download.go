@@ -105,6 +105,17 @@ func loadConfig(path string) (downloadsConfig, string, error) {
 	return c, source, nil
 }
 
+// DefaultConfigYAML returns the embedded default download configuration,
+// preceded by a short explanatory header, as a template for a custom
+// /etc/languagetool/downloads.yaml. It always returns the built-in defaults,
+// even when an override file is present.
+func DefaultConfigYAML() []byte {
+	header := "# Ngram download configuration of the LanguageTool image.\n" +
+		"# Mount a modified copy at " + configPath + " to replace the built-in list.\n" +
+		"# The file replaces the built-in list completely; every language needs a url and a lowercase hex sha256.\n"
+	return append([]byte(header), downloadsConfigData...)
+}
+
 // HandleNgramLanguageModels handles downloading and extracting ngram models.
 // It should be called with the process running as the intended owner of
 // languageModelDir (via SysProcAttr.Credential when root).

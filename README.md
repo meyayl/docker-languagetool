@@ -212,7 +212,13 @@ LanguageTool can use [n-gram data](https://dev.languagetool.org/finding-errors-u
 - `download_ngrams_for_langs` (default `none`): comma-separated list of languages (`en`, `de`, `es`, `fr`, `nl`) the container should auto-download ngram models for on startup, if they don't already exist under `/ngrams`.
 - `langtool_languageModel` (default `/ngrams`): the base directory LanguageTool is told to load ngram models from, passed through to its `config.properties` as the `languageModel` key.
 
-Each download is verified against a SHA-256 checksum; a mismatch deletes the file and the container fails to start. The download URLs and checksums are built into the image. To use different ones (for example a local mirror), mount your own file at `/etc/languagetool/downloads.yaml`, readable by the user the container runs as:
+Each download is verified against a SHA-256 checksum; a mismatch deletes the file and the container fails to start. The download URLs and checksums are built into the image. To use different ones (for example a local mirror), generate a template with the built-in list, edit it, and mount it at `/etc/languagetool/downloads.yaml`, readable by the user the container runs as:
+
+```shell
+docker run --rm meyay/languagetool:latest gen-downloads > downloads.yaml
+```
+
+`gen-downloads` always prints the built-in list, even if a custom file is already mounted. The file looks like this:
 
 ```yaml
 ngrams:

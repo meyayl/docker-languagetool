@@ -305,3 +305,26 @@ func TestHandleNgramLanguageModelsRejectsUnknownLanguage(t *testing.T) {
 		t.Errorf("expected unknown language error, got %v", err)
 	}
 }
+
+func TestDefaultConfigYAMLIsValidTemplate(t *testing.T) {
+	out := DefaultConfigYAML()
+	got, err := parseConfig(out)
+	if err != nil {
+		t.Fatalf("generated template must be a valid config: %v", err)
+	}
+	want, err := parseConfig(downloadsConfigData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Ngrams.Languages) != len(want.Ngrams.Languages) {
+		t.Errorf("template has %d languages, want %d", len(got.Ngrams.Languages), len(want.Ngrams.Languages))
+	}
+	for lang, m := range want.Ngrams.Languages {
+		if got.Ngrams.Languages[lang] != m {
+			t.Errorf("language %q differs: got %+v, want %+v", lang, got.Ngrams.Languages[lang], m)
+		}
+	}
+	if !strings.Contains(string(out), configPath) {
+		t.Errorf("header should mention %s", configPath)
+	}
+}
