@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Image tags follow the pattern `{LanguageTool_version}-{sequential_number}` (e.g. `6.8-3`).
 
+## [6.8-16] - 2026-12-12
+
+### Added
+
+- Ship the fasttext language identification model (`lid.176.bin`, verified by SHA-256) in the image at `/opt/fasttext/lid.176.bin`; fasttext now also works with read-only filesystems and unprivileged containers
+- `gen-downloads` entrypoint command that prints the built-in ngram download configuration as a template for a custom `/etc/languagetool/downloads.yaml`
+
+### Changed
+
+- The ngram download configuration is read from `/etc/languagetool/downloads.yaml` when that file exists (mount your own), otherwise the embedded `downloads.yaml` is used; the path is fixed and not configurable via arguments or environment variables
+- Ngram downloads are verified against a SHA-256 checksum per language (`downloads.yaml` now holds `url` and `sha256`); a mismatch deletes the file and aborts the start
+- Ngram downloads use an HTTP client with connect, TLS and response-header timeouts, and the health check has a 5 second timeout
+- The entrypoint no longer downloads the fasttext model, no longer fixes ownership of the fasttext directory, and `langtool_fasttextModel` now defaults to `/opt/fasttext/lid.176.bin`; the `/fasttext` volume is only needed for a custom model
+- Upgrade Alpine base image to 3.25.0 (and the Go build stage to `golang:1.27.5-alpine3.25`)
+- Bump openssl to 3.5.10-r0
+- Bump 7zip to 26.06-r0, libstdc++ to 15.2.0-r9 and gcompat to 1.1.0-r5
+- Bump Apache Maven to 3.10.3
+- Bump Go to 1.27.5
+- Patch logback to 1.6.8 and opennlp-tools to 2.5.13 via pom.xml
+- Patch netty to 4.2.22.Final
+- Patch org.json (`json`) to 20260814
+
+### Security
+
+- Alpine 3.25.0 / openssl 3.5.10-r0, fixing 14 OpenSSL CVEs in `libcrypto3` and `libssl3`: CVE-2026-84786, CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107493, CVE-2026-107494, CVE-2026-107496, CVE-2026-121482 and CVE-2026-124709 (High), CVE-2026-35190, CVE-2026-84785, CVE-2026-88822, CVE-2026-95690 and CVE-2026-120666 (Medium)
+- Alpine 3.25.0 BusyBox, fixing CVE-2026-140044 (High) and CVE-2025-60876 (Medium) in `busybox`, `busybox-binsh` and `ssl_client`
+- Go 1.27.5 in the entrypoint binary, fixing the standard library advisories GO-2026-6859, GO-2026-7049, GO-2026-7051 and GO-2026-7052
+- Patch org.json (`json`) to 20260814, fixing GHSA-ghc9-756g-vrcv (unbounded numeric string in `JSONTokener` causes resource-exhaustion DoS)
+- Not yet fixed: BusyBox 1.38.0-r9 in Alpine 3.25.0 is affected by CVE-2026-38753, CVE-2026-38754 and CVE-2026-38755 (High); no fixed Alpine package is available yet
+- Not yet fixed: `micrometer-core` 1.7.12 (transitive LanguageTool dependency) is affected by GHSA-g3pr-3p32-fp23 (High); no fixed version is available
+
 ## [6.8-15] - 2026-11-09
 
 ### Changed
