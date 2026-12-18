@@ -8,7 +8,7 @@ ARG JAVA_VERSION="jdk-21.0.13+9"
 ARG MAVEN_VERSION="3.10.3"
 # renovate: datasource=docker depName=golang versioning=docker
 ARG GO_VERSION="1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa"
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS base
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS base
 
 FROM base AS java_base
 
