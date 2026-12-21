@@ -103,7 +103,7 @@ ARG JACKSON_VERSION="2.23.1"
 # renovate: datasource=maven depName=org.apache.opennlp:opennlp-tools versioning=maven
 ARG OPENNLP_VERSION="2.5.14"
 # renovate: datasource=maven depName=io.opentelemetry:opentelemetry-api versioning=maven
-ARG OPENTELEMETRY_VERSION="1.68.0"
+ARG OPENTELEMETRY_VERSION="1.69.1"
 # renovate: datasource=maven depName=io.lettuce:lettuce-core versioning=maven
 ARG LETTUCE_VERSION="7.9.0.RELEASE"
 # renovate: datasource=maven depName=io.netty:netty-handler versioning=maven
